@@ -161,21 +161,6 @@ table.t tr.bajo td{background:#fff7f8}
 .grid2>*{min-width:0} .cont input,input.in{min-width:0}
 .solomovil{display:none}
 @media (max-width:700px){.solomovil{display:block}.soloancho{display:none}}
-/* ── Modo ordenador ── pantallas anchas: todo más compacto y más columnas (el tamaño lo ajusta encaja()) */
-body.pc main{max-width:1500px;padding:14px 22px 30px}
-body.pc h1{font-size:28px;margin:4px 0 12px}
-body.pc h2{margin:18px 0 10px}
-body.pc .back{min-height:44px;padding:4px 0}
-body.pc .tiles{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
-body.pc .tile{min-height:0;padding:16px 18px;display:grid;grid-template-columns:auto 1fr;column-gap:16px;row-gap:4px;align-content:start;align-items:center}
-body.pc .tile .ic{grid-row:span 2;font-size:40px}
-body.pc .tile .tt{font-size:24px;line-height:1.15;padding-right:40px}
-body.pc .tile .ds{font-size:17px;grid-column:2}
-body.pc .tile .badge{top:10px;right:10px;min-width:36px;height:36px;font-size:19px}
-body.pc .card{padding:14px 18px}
-body.pc .art{padding:10px 16px}
-body.pc .bar:not(.chart .bar){margin-left:-22px;margin-right:-22px}
-body.pc .bar:not(.chart .bar) .in2{max-width:1500px}
 .chart{position:relative;display:flex;align-items:flex-end;gap:2px;height:240px;padding:8px 4px 0;border-bottom:1.5px solid var(--line);margin-top:8px}
 .chart .col{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;cursor:default}
 .chart .bar{width:72%;max-width:46px;background:var(--brand);border-radius:4px 4px 0 0;min-height:0}
@@ -396,7 +381,7 @@ function atras(){ if (pantallas.length>1) history.back(); else inicio(); }
 window.addEventListener("popstate", ()=>{ if (pantallas.length>1) { pantallas.pop(); const [fn,args]=pantallas[pantallas.length-1]; fn(...args); } else { pantallas=[]; inicio(); } });
 function refrescar(){ const p=pantallas[pantallas.length-1]; if (!p) { render(); return; } if (p[0].refrescable!==false) p[0](...p[1]); }
 function inicio(){ pantallas=[[home,[]]]; history.replaceState({n:1},""); home(); window.scrollTo(0,0); }
-const pon = html => { $("#app").innerHTML = html; encaja(); };
+const pon = html => { $("#app").innerHTML = html; };
 const volver = (txt="‹ Atrás") => `<button class="back" onclick="atras()">${txt}</button>`;
 let toastT;
 function toast(t, ms=2500){ const e=$("#toast"); e.textContent=t; e.classList.add("show"); clearTimeout(toastT); toastT=setTimeout(()=>e.classList.remove("show"), ms); }
@@ -485,7 +470,7 @@ function home(){
 /* ============ Elegir tipo y artículo ============ */
 const TIT = {consumo:"Coger material", entrada:"Recepción de material", recuento:"Recuento", ficha:"Stock"};
 function elegirTipo(modo){
-  const tipos = S.datos.tipos.filter(t => modo==="consumo" || arts().some(a=>a.tipo===t)); // al coger salen también los tipos vacíos, para poder crear artículos
+  const tipos = S.datos.tipos.filter(t => modo==="consumo" || modo==="entrada" || arts().some(a=>a.tipo===t)); // al coger y al recibir salen también los tipos vacíos, para poder crear artículos
   pon(`${volver()}<h1>${TIT[modo]}</h1>
     <input class="in search" id="bus" placeholder="🔎 Buscar artículo, medida o referencia" oninput="buscarArt('${modo}')">
     <div id="res"></div>
@@ -510,44 +495,46 @@ function buscarArt(modo){
 }
 function elegirArt(modo, tipo){
   const l = arts().filter(a=>a.tipo===tipo);
-  const nuevo = modo==="consumo" ? `<button class="btn big" style="width:100%;margin-bottom:16px" onclick="ir(formNuevoArt,${esc(JSON.stringify(tipo))})">➕ Nuevo artículo</button>` : "";
+  const nuevo = modo==="consumo" || modo==="entrada" ? `<button class="btn big" style="width:100%;margin-bottom:16px" onclick="ir(formNuevoArt,${esc(JSON.stringify(tipo))},'${modo}')">➕ Nuevo artículo</button>` : "";
   pon(`${volver()}<h1>${esc(tipo)}</h1><p class="muted">${TIT[modo]}: toca el artículo.${nuevo?" Si no está en la lista, créalo con «Nuevo artículo».":""}</p>${nuevo}
     <div class="list">${l.map(a=>tarjetaArt(a,modo)).join("")||`<div class="empty">Todavía no hay artículos de este tipo.</div>`}</div>`);
 }
 /* ============ Artículo nuevo ============ */
-function formNuevoArt(tipo){
+function formNuevoArt(tipo, modo="consumo"){
+  const rec = modo==="entrada";
   const U=ubicaciones(), P=[...new Set(arts().map(a=>a.prov).filter(Boolean))].sort((x,y)=>x.localeCompare(y,"es"));
-  pon(`${volver()}<h1>Nuevo artículo</h1><p class="muted">Se añade a <b>${esc(tipo)}</b>. Solo es obligatorio el nombre${esAdmin()?"":" y quién lo crea"}; lo demás se puede completar después en la oficina.</p>
-    <form onsubmit="event.preventDefault();guardarNuevoArt(${esc(JSON.stringify(tipo))})">
-    ${esAdmin()?"":quienTexto("¿Quién lo crea?")}
+  pon(`${volver()}<h1>Nuevo artículo</h1><p class="muted">Se añade a <b>${esc(tipo)}</b>. Solo es obligatorio el nombre${esAdmin()?"":rec?" y quién lo recibe":" y quién lo crea"}; lo demás se puede completar después en la oficina.</p>
+    <form onsubmit="event.preventDefault();guardarNuevoArt(${esc(JSON.stringify(tipo))},'${modo}')">
+    ${esAdmin()?"":quienTexto(rec?"¿Quién recibe el material?":"¿Quién lo crea?")}
     <div class="f"><label class="l">Nombre del artículo <span class="req">*</span></label><input class="in" id="nanom" maxlength="120" autocomplete="off" placeholder="Como lo llamáis en el almacén"></div>
     <div class="f"><label class="l">Medidas o especificaciones</label><input class="in" id="naesp" maxlength="160" autocomplete="off" placeholder="Ej.: 250x400, 5 litros, talla 10"></div>
     <div class="grid2"><div class="f"><label class="l">Proveedor</label><input class="in" id="naprov" maxlength="80" autocomplete="off" list="naprovl"><datalist id="naprovl">${P.map(p=>`<option>${esc(p)}</option>`).join("")}</datalist></div>
     <div class="f"><label class="l">Referencia</label><input class="in" id="naref" maxlength="60" autocomplete="off" placeholder="La del proveedor"></div></div>
     <div class="grid2"><div class="f"><label class="l">Unidades por bulto</label><input class="in bignum" id="naupb" type="number" inputmode="numeric" min="1"></div>
-    <div class="f"><label class="l">Bultos que hay ahora</label><input class="in bignum" id="nabul" type="number" inputmode="numeric" min="0" placeholder="Sin contar"></div></div>
-    <div class="muted" style="font-size:16px;margin:-8px 0 16px">Cuenta los bultos antes de coger nada. Si lo dejas vacío, el stock se pone al hacer inventario.</div>
+    ${rec?"<div></div>":`<div class="f"><label class="l">Bultos que hay ahora</label><input class="in bignum" id="nabul" type="number" inputmode="numeric" min="0" placeholder="Sin contar"></div>`}</div>
+    <div class="muted" style="font-size:16px;margin:-8px 0 16px">${rec?"Los bultos que han llegado se apuntan en la pantalla siguiente, con el lote y el albarán.":"Cuenta los bultos antes de coger nada. Si lo dejas vacío, el stock se pone al hacer inventario."}</div>
     ${esAdmin()?`<div class="f"><label class="l">Mínimo en bultos</label><input class="in" id="namin" type="number" inputmode="numeric" min="0"></div>`:""}
     <div class="f"><label class="l">¿Dónde se guarda?</label><div class="chips" id="naub">${U.map(u=>`<button type="button" onclick="elegirChip('naub',this)">${esc(u)}</button>`).join("")}</div></div>
     <div id="ferr" class="ferr"></div>
     <div class="bar"><div class="in2"><button type="button" class="btn" onclick="atras()">Cancelar</button><button class="btn pri">➕ Crear artículo</button></div></div></form>`);
 }
 formNuevoArt.refrescable=false;
-function guardarNuevoArt(tipo){
+function guardarNuevoArt(tipo, modo="consumo"){
+  const rec = modo==="entrada";
   const v=id=>$("#"+id).value.trim().replace(/\s+/g," "), err=(t,id)=>{ $("#ferr").textContent=t; if (id) $("#"+id).focus(); };
   const quien = esAdmin() ? "Administrador" : leerQuien();
-  if (!quien) return err("Escribe quién crea el artículo.","quien");
+  if (!quien) return err(rec?"Escribe quién recibe el material.":"Escribe quién crea el artículo.","quien");
   const nombre=v("nanom"), esp=v("naesp");
   if (!nombre) return err("Escribe el nombre del artículo.","nanom");
   if (arts().some(a=>a.tipo===tipo && norm(a.nombre)===norm(nombre) && norm(a.esp)===norm(esp))) return err(`Ya existe «${nombre}»${esp?" con esas medidas":""} en ${tipo}. Búscalo en la lista o cambia el nombre o las medidas.`,"nanom");
-  const upb=val("naupb"), bultos=val("nabul"), min=$("#namin")?val("namin"):null;
+  const upb=val("naupb"), bultos=rec?0:val("nabul"), min=$("#namin")?val("namin"):null;
   if ($("#naupb").validity.badInput || (upb!=null && (upb<1 || upb%1))) return err("Las unidades por bulto tienen que ser un número entero, 1 o más.","naupb");
-  if ($("#nabul").validity.badInput || (bultos!=null && (bultos<0 || bultos%1))) return err("Los bultos que hay tienen que ser un número entero.","nabul");
+  if (!rec && $("#nabul").validity.badInput || (bultos!=null && (bultos<0 || bultos%1))) return err("Los bultos que hay tienen que ser un número entero.","nabul");
   if (min!=null && (min<0 || min%1)) return err("El mínimo tiene que ser un número entero de bultos.","namin");
   const id="n-"+uid();
   encolar({tipo:"articulo", art:id, tipoArt:tipo, nombre, esp, prov:v("naprov"), ref:v("naref"), upb, bultos, min, ubic:($("#naub .on")||{}).textContent||"", quien});
-  toast("Artículo creado. Ya puedes cogerlo.", 3500);
-  pantallas.pop(); pantallas.push([formArt,["consumo", id]]); formArt("consumo", id); window.scrollTo(0,0);
+  toast(rec?"Artículo creado. Ahora apunta lo que ha llegado.":"Artículo creado. Ya puedes cogerlo.", 3500);
+  pantallas.pop(); pantallas.push([formArt,[modo, id]]); formArt(modo, id); if (rec && $("#quien")) $("#quien").value=quien; window.scrollTo(0,0);
 }
 
 /* ============ Formularios de artículo ============ */
@@ -1545,31 +1532,8 @@ function ajustes(){
     <div><span>Última sincronización</span><b>${S.ultSync?new Date(S.ultSync).toLocaleString("es-ES"):"—"}</b></div>
     <div><span>Por enviar</span><b>${S.cola.length}</b></div></div></div>
     <div class="list" style="margin-top:18px"><button class="btn" onclick="sync(true)">🔄 Actualizar ahora</button>
-    <button class="btn danger" onclick="olvidar()">Quitar el acceso de este dispositivo</button></div>
-    <h2>Tamaño en pantalla</h2>
-    <div class="card"><p style="margin-top:0">En el ordenador la app se hace más pequeña sola para que quepa más. Si en este equipo se ve demasiado grande o demasiado pequeña, elige otro tamaño (solo cambia en este equipo).</p>
-    <div class="chips">${TAMS.map(([k,t])=>`<button class="${tamElegido()===k?"on":""}" onclick="ponTam('${k}')">${t}</button>`).join("")}</div></div>`);
+    <button class="btn danger" onclick="olvidar()">Quitar el acceso de este dispositivo</button></div>`);
 }
-/* ============ Modo ordenador ============
-   Automático: con pantalla ancha (ordenador) compacta y reduce el tamaño; en las pantallas de botones, lo justo para que quepa todo.
-   En el móvil y la tablet en vertical no cambia nada. Se puede fijar a mano en Ajustes (se guarda en este equipo). */
-const TAMS=[["auto","Automático"],["normal","Normal (grande)"],["comp","Compacto"],["mini","Muy compacto"]];
-function tamElegido(){ try{ return localStorage.getItem("appalmacen.tam")||"auto"; }catch(e){ return "auto"; } }
-function ponTam(k){ try{ localStorage.setItem("appalmacen.tam",k); }catch(e){} ajustes(); }
-function encaja(){
-  const b=document.body, m=tamElegido(), ancho=innerWidth>=1000, z0=.85, pz=z=>{ b.style.zoom=z===1?"":String(z); };
-  const cabe=()=>document.documentElement.scrollHeight<=innerHeight+1;
-  b.classList.remove("pc"); pz(1);
-  if(m==="normal"||(m==="auto"&&!ancho)) return;
-  b.classList.add("pc");
-  if(m==="comp"){ pz(.8); return; } if(m==="mini"){ pz(.67); return; }
-  pz(z0);
-  if(!$("#app .tiles")||cabe()) return;
-  for(let z=.82;z>=.6;z-=.03){ pz(+z.toFixed(2)); if(cabe()) return; }
-  pz(z0);
-}
-let encT; addEventListener("resize",()=>{ clearTimeout(encT); encT=setTimeout(encaja,150); });
-document.fonts?.ready.then(()=>encaja());
 async function olvidar(){
   if (S.cola.length && !await confirmar(`Hay <b>${S.cola.length}</b> movimientos sin enviar que se perderán. ¿Seguir?`,"Sí, quitar")) return;
   if (!S.cola.length && !await confirmar("Este dispositivo dejará de tener acceso hasta que abras otra vez el enlace. ¿Seguir?","Sí, quitar")) return;
