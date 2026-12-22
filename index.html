@@ -161,6 +161,21 @@ table.t tr.bajo td{background:#fff7f8}
 .grid2>*{min-width:0} .cont input,input.in{min-width:0}
 .solomovil{display:none}
 @media (max-width:700px){.solomovil{display:block}.soloancho{display:none}}
+/* ── Modo ordenador ── pantallas anchas: todo más compacto y más columnas (el tamaño lo ajusta encaja()) */
+body.pc main{max-width:1500px;padding:14px 22px 30px}
+body.pc h1{font-size:28px;margin:4px 0 12px}
+body.pc h2{margin:18px 0 10px}
+body.pc .back{min-height:44px;padding:4px 0}
+body.pc .tiles{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+body.pc .tile{min-height:0;padding:16px 18px;display:grid;grid-template-columns:auto 1fr;column-gap:16px;row-gap:4px;align-content:start;align-items:center}
+body.pc .tile .ic{grid-row:span 2;font-size:40px}
+body.pc .tile .tt{font-size:24px;line-height:1.15;padding-right:40px}
+body.pc .tile .ds{font-size:17px;grid-column:2}
+body.pc .tile .badge{top:10px;right:10px;min-width:36px;height:36px;font-size:19px}
+body.pc .card{padding:14px 18px}
+body.pc .art{padding:10px 16px}
+body.pc .bar:not(.chart .bar){margin-left:-22px;margin-right:-22px}
+body.pc .bar:not(.chart .bar) .in2{max-width:1500px}
 .chart{position:relative;display:flex;align-items:flex-end;gap:2px;height:240px;padding:8px 4px 0;border-bottom:1.5px solid var(--line);margin-top:8px}
 .chart .col{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;cursor:default}
 .chart .bar{width:72%;max-width:46px;background:var(--brand);border-radius:4px 4px 0 0;min-height:0}
@@ -184,7 +199,7 @@ table.t tr.bajo td{background:#fff7f8}
 
 <script>
 "use strict";
-const APP_VERSION = "1.11 · 22/12/2026";
+const APP_VERSION = "1.12 · 22/12/2026";
 const LS = "appalmacen.v1";
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -381,7 +396,7 @@ function atras(){ if (pantallas.length>1) history.back(); else inicio(); }
 window.addEventListener("popstate", ()=>{ if (pantallas.length>1) { pantallas.pop(); const [fn,args]=pantallas[pantallas.length-1]; fn(...args); } else { pantallas=[]; inicio(); } });
 function refrescar(){ const p=pantallas[pantallas.length-1]; if (!p) { render(); return; } if (p[0].refrescable!==false) p[0](...p[1]); }
 function inicio(){ pantallas=[[home,[]]]; history.replaceState({n:1},""); home(); window.scrollTo(0,0); }
-const pon = html => { $("#app").innerHTML = html; };
+const pon = html => { $("#app").innerHTML = html; encaja(); };
 const volver = (txt="‹ Atrás") => `<button class="back" onclick="atras()">${txt}</button>`;
 let toastT;
 function toast(t, ms=2500){ const e=$("#toast"); e.textContent=t; e.classList.add("show"); clearTimeout(toastT); toastT=setTimeout(()=>e.classList.remove("show"), ms); }
@@ -1532,8 +1547,31 @@ function ajustes(){
     <div><span>Última sincronización</span><b>${S.ultSync?new Date(S.ultSync).toLocaleString("es-ES"):"—"}</b></div>
     <div><span>Por enviar</span><b>${S.cola.length}</b></div></div></div>
     <div class="list" style="margin-top:18px"><button class="btn" onclick="sync(true)">🔄 Actualizar ahora</button>
-    <button class="btn danger" onclick="olvidar()">Quitar el acceso de este dispositivo</button></div>`);
+    <button class="btn danger" onclick="olvidar()">Quitar el acceso de este dispositivo</button></div>
+    <h2>Tamaño en pantalla</h2>
+    <div class="card"><p style="margin-top:0">En el ordenador la app se hace más pequeña sola para que quepa más. Si en este equipo se ve demasiado grande o demasiado pequeña, elige otro tamaño (solo cambia en este equipo).</p>
+    <div class="chips">${TAMS.map(([k,t])=>`<button class="${tamElegido()===k?"on":""}" onclick="ponTam('${k}')">${t}</button>`).join("")}</div></div>`);
 }
+/* ============ Modo ordenador ============
+   Automático: con pantalla ancha (ordenador) compacta y reduce el tamaño; en las pantallas de botones, lo justo para que quepa todo.
+   En el móvil y la tablet en vertical no cambia nada. Se puede fijar a mano en Ajustes (se guarda en este equipo). */
+const TAMS=[["auto","Automático"],["normal","Normal (grande)"],["comp","Compacto"],["mini","Muy compacto"]];
+function tamElegido(){ try{ return localStorage.getItem("appalmacen.tam")||"auto"; }catch(e){ return "auto"; } }
+function ponTam(k){ try{ localStorage.setItem("appalmacen.tam",k); }catch(e){} ajustes(); }
+function encaja(){
+  const b=document.body, m=tamElegido(), ancho=innerWidth>=1000, z0=.85, pz=z=>{ b.style.zoom=z===1?"":String(z); };
+  const cabe=()=>document.documentElement.scrollHeight<=innerHeight+1;
+  b.classList.remove("pc"); pz(1);
+  if(m==="normal"||(m==="auto"&&!ancho)) return;
+  b.classList.add("pc");
+  if(m==="comp"){ pz(.8); return; } if(m==="mini"){ pz(.67); return; }
+  pz(z0);
+  if(!$("#app .tiles")||cabe()) return;
+  for(let z=.82;z>=.6;z-=.03){ pz(+z.toFixed(2)); if(cabe()) return; }
+  pz(z0);
+}
+let encT; addEventListener("resize",()=>{ clearTimeout(encT); encT=setTimeout(encaja,150); });
+document.fonts?.ready.then(()=>encaja());
 async function olvidar(){
   if (S.cola.length && !await confirmar(`Hay <b>${S.cola.length}</b> movimientos sin enviar que se perderán. ¿Seguir?`,"Sí, quitar")) return;
   if (!S.cola.length && !await confirmar("Este dispositivo dejará de tener acceso hasta que abras otra vez el enlace. ¿Seguir?","Sí, quitar")) return;
