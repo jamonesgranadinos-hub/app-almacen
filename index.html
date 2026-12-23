@@ -159,6 +159,7 @@ table.t tr.bajo td{background:#fff7f8}
   .chips button{min-height:48px;font-size:17px;padding:6px 14px}
 }
 .grid2>*{min-width:0} .cont input,input.in{min-width:0}
+.invmod .grid2{align-items:end}
 .solomovil{display:none}
 @media (max-width:700px){.solomovil{display:block}.soloancho{display:none}}
 /* ── Modo ordenador ── pantallas anchas: todo más compacto y más columnas (el tamaño lo ajusta encaja()) */
@@ -199,7 +200,7 @@ body.pc .bar:not(.chart .bar) .in2{max-width:1500px}
 
 <script>
 "use strict";
-const APP_VERSION = "1.12 · 22/12/2026";
+const APP_VERSION = "1.13 · 23/12/2026";
 const LS = "appalmacen.v1";
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1382,7 +1383,7 @@ function recuentoMensual(ubic){
   const l = arts().filter(a => ubic==="__todas" ? true : ubic==="__sin" ? !a.ubic : a.ubic===ubic).sort((x,y)=>(x.tipo+x.nombre).localeCompare(y.tipo+y.nombre,"es"));
   RC = {ubic};
   pon(`${volver()}<h1>Hacer inventario</h1>
-    <p class="muted">Elige la sala o estantería y comprueba cada artículo. Solo se guardan los que marques; los correctos también quedan apuntados como comprobados.</p>
+    <p class="muted">Elige la sala o estantería y comprueba cada artículo. <b>Al terminar pulsa «Guardar inventario»</b>: hasta entonces el stock no cambia. Solo se guardan los que marques; los correctos también quedan apuntados como comprobados.</p>
     <div class="chips scroll" style="margin-bottom:16px">${U.map(u=>`<button class="${ubic===u?"on":""}" onclick='recuentoMensual(${esc(JSON.stringify(u))})'>📍 ${esc(u)}</button>`).join("")}
       <button class="${ubic==="__sin"?"on":""}" onclick="recuentoMensual('__sin')">Sin ubicación</button><button class="${ubic==="__todas"?"on":""}" onclick="recuentoMensual('__todas')">Todo</button></div>
     ${!ubic?`<div class="empty">Elige arriba qué ubicación vas a contar.</div>`: l.length?`<form onsubmit="event.preventDefault();guardarRecuentoMensual()">${esAdmin()?"":quienTexto(`¿Quién hace el inventario${ubic[0]!=="_"?" de "+esc(ubic):""}?`)}
@@ -1393,33 +1394,69 @@ function recuentoMensual(ubic){
           <div class="row" style="gap:10px">
             <button type="button" class="btn sm" data-b="ok" onclick="invEstado('${a.id}','ok')" ${a.bultos==null?"disabled":""} title="Correcto">✅ Correcto</button>
             <button type="button" class="btn sm" data-b="mod" onclick="invEstado('${a.id}','mod')" title="Modificar">✏️ Modificar</button></div></div>
+        <div class="invres" style="font-size:18px;font-weight:700;margin-top:8px"></div>
         <div class="invmod" style="display:none;margin-top:12px">
           <div class="grid2"><div class="f" style="margin:0"><label class="l">Bultos que hay <span class="muted" style="font-weight:400">(contando los incompletos)</span></label>${cont("rc-"+a.id, a.bultos!=null?Math.max(0,a.bultos):0)}</div>
           ${a.upb>1?`<div class="f" style="margin:0"><label class="l">¿Algún bulto incompleto? ¿Cuántos?</label>${cont("ninc-"+a.id, 0, 0)}</div>`:""}</div>
           ${a.upb>1?`<div id="incb-${a.id}"></div><div class="muted" style="font-size:16px;margin-top:6px" id="incres-${a.id}">0 si todos los bultos están completos.</div>
             ${a.ajuste<0?`<div class="muted" style="font-size:15px;margin-top:2px">Ahora figuran ${nf(-a.ajuste)} unidades que faltan.</div>`:""}`:""}</div></div>`).join("")}</div>
       <p class="muted" id="invcnt" style="font-size:16px;margin-top:12px">0 de ${l.length} comprobados.</p>
-      <div class="bar"><div class="in2"><button type="button" class="btn" onclick="atras()">Cancelar</button><button class="btn pri">✓ Guardar inventario</button></div></div></form>`
+      <div id="invbor"></div>
+      <div class="bar"><div class="in2"><button type="button" class="btn" onclick="atras()">Cancelar</button><button class="btn pri" id="invgu">✓ Guardar inventario</button></div></div></form>`
       :`<div class="empty">No hay artículos en esta ubicación.</div>`}`);
   // Si ahora figura un solo bulto incompleto, se rellena ya (se puede cambiar)
   l.forEach(a=>{ if (a.upb>1 && a.ajuste<0 && -a.ajuste<a.upb && $("#ninc-"+a.id)) { $("#ninc-"+a.id).value=1; pintaInc("-"+a.id); $("#incu-"+a.id+"0").value=a.upb+a.ajuste; resInc("-"+a.id); } });
   const qi=$("#quien"); if (qi) { qi.value = invQuien(ubic); qi.addEventListener("input", ()=>guardaInvQuien(ubic, qi.value.trim())); }
+  invRecupera(ubic, l);
+  document.querySelectorAll(".inv").forEach(c=>c.addEventListener("input", ()=>{ invPinta(c); invBorrador(); }));
 }
-function invEstado(id, est){
-  const c=$("#inv-"+id); const nuevo = c.dataset.est===est && est==="ok" ? "" : est; c.dataset.est=nuevo;
-  c.querySelector(".invmod").style.display = nuevo==="mod" ? "" : "none";
-  c.querySelectorAll("[data-b]").forEach(b=>b.classList.toggle("pri", b.dataset.b===nuevo));
-  c.style.borderColor = nuevo==="ok" ? "var(--ok)" : nuevo==="mod" ? "var(--warn)" : "";
-  c.style.background = nuevo==="ok" ? "#F3FAF5" : "";
+/* Borrador del inventario: si se sale sin guardar, lo contado se conserva en este dispositivo y vuelve al entrar en la misma ubicación */
+function invBorradores(){ try { return JSON.parse(localStorage.getItem(LS+".invborr")||"{}"); } catch(e) { return {}; } }
+function invBorrador(borrar){
+  const m=invBorradores(), f={};
+  if (!borrar) document.querySelectorAll(".inv").forEach(c=>{ if (!c.dataset.est) return; const id=c.dataset.id, v=x=>{ const e=$("#"+x+"-"+id); return e?e.value:""; };
+    f[id]={est:c.dataset.est, cerr:c.dataset.cerr||"", hay:v("rc"), ninc:v("ninc"), u:[...c.querySelectorAll("[id^='incu-']")].map(e=>e.value)}; });
+  if (Object.keys(f).length) m[RC.ubic]={ts:Date.now(), f}; else delete m[RC.ubic];
+  try { localStorage.setItem(LS+".invborr", JSON.stringify(m)); } catch(e) {}
+}
+function invRecupera(ubic, l){
+  const b=invBorradores()[ubic]; if (!b) return; let n=0;
+  l.forEach(a=>{ const d=b.f[a.id], c=$("#inv-"+a.id); if (!d || !c || (d.est==="ok" && a.bultos==null)) return; n++;
+    $("#rc-"+a.id).value=d.hay;
+    if ($("#ninc-"+a.id)) { $("#ninc-"+a.id).value=d.ninc; pintaInc("-"+a.id); d.u.forEach((x,i)=>{ const e=$("#incu-"+a.id+i); if (e) e.value=x; }); resInc("-"+a.id); }
+    c.dataset.est=d.est; c.dataset.cerr=d.cerr; invPinta(c); });
+  if (n) { $("#invbor").innerHTML=`<div class="card" style="border-color:var(--warn);margin-top:12px"><b>Sin guardar:</b> se ha recuperado lo que contaste el ${new Date(b.ts).toLocaleString("es-ES",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}. Revísalo y pulsa «Guardar inventario». <button type="button" class="btn sm" onclick="invDescarta()">Descartar</button></div>`;
+    toast("Se ha recuperado el inventario que dejaste sin guardar", 4000); }
+}
+async function invDescarta(){ if (!await confirmar("Se borrará lo contado que no se ha guardado. ¿Seguir?","Sí, descartar")) return; invBorrador(true); recuentoMensual(RC.ubic); }
+function invPinta(c){
+  const a=art(c.dataset.id), est=c.dataset.est, cerr=c.dataset.cerr==="1"; if (!a) return;
+  c.querySelector(".invmod").style.display = est==="mod" && !cerr ? "" : "none";
+  const verde = est==="ok" || (est==="mod" && cerr);
+  c.querySelectorAll("[data-b]").forEach(b=>b.classList.toggle("pri", b.dataset.b===(verde?"ok":est)));
+  c.style.borderColor = verde ? "var(--ok)" : est==="mod" ? "var(--warn)" : ""; c.style.background = verde ? "#F3FAF5" : "";
+  const h = est==="mod" ? val("rc-"+a.id) : a.bultos;
+  c.querySelector(".invres").textContent = !est ? "" : h==null ? "Escribe cuántos bultos hay" : `Se guardará: ${nf(h)} ${plural(h,"bulto")}${est==="ok"?", como figura":""}`;
   const n=document.querySelectorAll(".inv:not([data-est=''])").length, t=document.querySelectorAll(".inv").length;
   $("#invcnt").textContent = n+" de "+t+" comprobados."+(n<t?" Los que no marques no se guardan.":"");
+  $("#invgu").textContent = "✓ Guardar inventario"+(n?` (${n})`:"");
+}
+function invEstado(id, est){
+  const c=$("#inv-"+id), a=art(id); if (!a) return;
+  if (est==="ok" && c.dataset.est==="mod") {
+    // «Correcto» después de haber cambiado la cantidad: vale lo escrito, no lo que figuraba
+    const hay=val("rc-"+id); if (hay==null) { toast("Escribe cuántos bultos hay"); $("#rc-"+id).focus(); return; }
+    let falt=0; if ($("#ninc-"+id)) { const ci=checkInc("-"+id, hay, a.upb); if (typeof ci==="string") { toast(ci,4500); return; } falt=ci.falt; }
+    if (hay!==a.bultos || falt!==-(a.ajuste||0)) c.dataset.cerr = c.dataset.cerr==="1" ? "" : "1"; else { c.dataset.est="ok"; c.dataset.cerr=""; }
+  } else { c.dataset.est = c.dataset.est===est && est==="ok" ? "" : est; c.dataset.cerr=""; }
+  invPinta(c); invBorrador();
 }
 recuentoMensual.refrescable=false;
 function guardarRecuentoMensual(){
   const filas=[]; let errInv=null;
   document.querySelectorAll(".inv").forEach(c=>{ const est=c.dataset.est; if (!est) return; const a=art(c.dataset.id); if (!a) return;
     if (est==="ok") filas.push({a, antes:a.bultos, ajAntes:a.ajuste||0, hay:a.bultos, falt:a.ajuste<0?-a.ajuste:0});
-    else { const hay=Math.max(0,Math.round(val("rc-"+a.id)||0)); let falt=0;
+    else { const h0=val("rc-"+a.id); if (h0==null || h0<0) { errInv=errInv||{a,t:"escribe cuántos bultos hay."}; return; } const hay=Math.round(h0); let falt=0;
       if ($("#ninc-"+a.id)) { const ci=checkInc("-"+a.id, hay, a.upb); if (typeof ci==="string") { errInv=errInv||{a,t:ci}; return; } falt=ci.falt; }
       filas.push({a, antes:a.bultos, ajAntes:a.ajuste||0, hay, falt}); } });
   if (errInv) { toast(errInv.a.nombre+": "+errInv.t, 4500); const c=document.querySelector(`.inv[data-id="${errInv.a.id}"]`); if (c) c.scrollIntoView({block:"center"}); return; }
@@ -1430,6 +1467,7 @@ function guardarRecuentoMensual(){
   filas.forEach(x=>encolar({tipo:"recuento", art:x.a.id, bultos:x.hay, faltan:x.falt, quien, nota:"Inventario"+(ub?" · "+ub:"")}));
   const dif = filas.filter(x=>x.antes!==x.hay || (x.ajAntes||0)!==-x.falt);
   encolar({tipo:"informeInventario", ubic:ub, quien, contados:filas.length, filas:dif.map(x=>({nombre:x.a.nombre, tipo:x.a.tipo, antes:x.antes, hay:x.hay, faltan:x.falt}))});
+  invBorrador(true);
   S.datos.ultRecuento = new Date().toLocaleDateString("es-ES",{day:"2-digit",month:"2-digit",year:"numeric"});
   pantallas.pop(); pantallas.push([informeRecuento,[filas]]); informeRecuento(filas);
 }
