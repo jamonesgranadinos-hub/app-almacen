@@ -86,6 +86,14 @@ input.in:focus,textarea.in:focus,select.in:focus{outline:none;border-color:var(-
 input.in.err{border-color:var(--bad);background:var(--bad-l)}
 .bignum{font-size:34px!important;font-weight:700;text-align:center}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}
+.grid2>*{min-width:0}
+/* Campos de fecha: en el iPhone (Safari) salen centrados, con otra altura y más anchos que su casilla */
+input[type=date].in{display:block;min-width:0;max-width:100%}
+@supports (-webkit-touch-callout:none){
+  input[type=date].in{-webkit-appearance:none;appearance:none;height:64px;line-height:1.2;text-align:left;padding:0 16px}
+  input[type=date].in::-webkit-date-and-time-value{text-align:left;margin:0;min-height:1.2em}
+  input[type=date].in::-webkit-datetime-edit{padding:0}
+}
 @media (max-width:640px){.grid2{grid-template-columns:1fr}}
 .cont{display:flex;align-items:center;gap:12px}
 .cont button{width:84px;height:84px;border-radius:18px;border:2px solid var(--brand);background:#fff;color:var(--brand);font-size:44px;font-weight:700;cursor:pointer;flex:none;line-height:1}
@@ -200,7 +208,7 @@ body.pc .bar:not(.chart .bar) .in2{max-width:1500px}
 
 <script>
 "use strict";
-const APP_VERSION = "1.14 · 23/12/2026";
+const APP_VERSION = "1.15 · 29/12/2026";
 const LS = "appalmacen.v1";
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
