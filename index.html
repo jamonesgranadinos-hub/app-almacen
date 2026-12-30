@@ -208,7 +208,7 @@ body.pc .bar:not(.chart .bar) .in2{max-width:1500px}
 
 <script>
 "use strict";
-const APP_VERSION = "1.15 · 29/12/2026";
+const APP_VERSION = "1.17 · 30/12/2026";
 const LS = "appalmacen.v1";
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -319,7 +319,7 @@ function aplicarLocal(op){
       if (op.upb>0) a.upb=op.upb;
       a.bultos=(a.bultos||0)+op.bultos; a.ajuste=(a.ajuste||0)-(op.faltan||0);
       a.lote=op.lote||""; if (op.fecha) a.fecha=op.fecha.split("-").reverse().join("/");
-      if (op.precio!=null) a.precio=op.precio; a.comprados=op.bultos;
+      if (op.precio!=null) { a.precio=op.precio; if (op.uprecio) a.uprecio=op.uprecio; } a.comprados=op.bultos;
       if (op.caducidad) { const n=op.caducidad.split("-").reverse().join("/"); const dn=new Date(op.caducidad), dv=diasCad(a); if (dv==null || !(a.bultos-op.bultos>0) || (dn-new Date())/864e5 < dv) a.cad=n; }
       if (op.pedido) recibirLocal(op.pedido, op.art, op.bultos);
       if (op.bultos>0) marcarSolLocal(op.art, ["Pendiente de pedir","Pedido"], "Recibido", op.pedido||"");
@@ -329,14 +329,17 @@ function aplicarLocal(op){
     g.litros = Math.round((g.litros + (op.tipo==="repostaje"?-op.litros:op.litros))*10)/10;
     g.pedir = g.litros <= g.aviso;
     if (op.tipo==="repostaje" && op.matricula && op.km!=null) g.ultKm[op.matricula]=Math.max(g.ultKm[op.matricula]||0, op.km);
+  } else if (op.tipo==="precioGasoil") { const e=(S.datos.repostajes||[]).find(x=>x.id===op.ref); if (e) { e.precio=op.precio; e.coste=Math.round((e.litros||0)*op.precio*100)/100; }
   } else if (op.tipo==="revisarEntrada") {
     const L=S.datos.porRevisar||[], m=L.find(x=>x["ID movimiento"]===op.mov); if (!m) return;
-    S.datos.porRevisar = L.filter(x=>x!==m);
-    if (op.accion==="corregir") { const a=art(m["ID artículo"]); if (a) {
-      const b0=Number(m["Bultos"]||0), f0=-Number(m["Unidades sueltas"]||0);
+    const falta=/^Falta precio/.test(m["Revisado"]||""); let cam="";
+    if (op.accion==="corregir" && !falta) { const a=art(m["ID artículo"]); if (a) {
+      const b0=Number(m["Bultos"]||0), f0=-Number(m["Unidades sueltas"]||0), l0=m["Lote"]||"";
       a.bultos=(a.bultos||0)+(op.bultos-b0); a.ajuste=(a.ajuste||0)-(op.faltan-f0); if (op.lote!==undefined) a.lote=op.lote;
+      cam=[op.bultos!==b0?`bultos ${b0} → ${op.bultos}`:"", op.faltan!==f0?`faltan ${f0} → ${op.faltan} uds`:"", op.lote!==undefined&&op.lote!==l0?`lote ${l0||"—"} → ${op.lote||"—"}`:""].filter(Boolean).join(", ");
       if (m["Nº pedido"] && op.bultos!==b0) recibirLocal(m["Nº pedido"], a.id, op.bultos-b0); } }
-    if (op.precio!=null) { const a=art(m["ID artículo"]); if (a) a.precio=op.precio; }
+    if (op.precio!=null) { S.datos.porRevisar = L.filter(x=>x!==m); const a=art(m["ID artículo"]); if (a) { a.precio=op.precio; if (op.uprecio) a.uprecio=op.uprecio; } }
+    else if (!falta) m["Revisado"]="Falta precio"+(cam?" · Corregido: "+cam:"");
   } else if (op.tipo==="articulo") { if (!art(op.art)) S.datos.articulos.push({id:op.art, tipo:op.tipoArt, ref:op.ref, nombre:op.nombre, esp:op.esp, prov:op.prov, upb:op.upb, bultos:op.bultos, ajuste:0, min:op.min, lote:"", fecha:"", ubic:op.ubic, cad:"", precio:null, uprecio:"", obs:"", comprados:null});
   } else if (op.tipo==="ubicacion") { const a=art(op.art); if (a) a.ubic=op.ubic;
   } else if (op.tipo==="presupuesto") { const a=art(op.art); const d=new Date(op.ts);
@@ -382,6 +385,7 @@ function descOp(op){
   if (op.tipo==="recuento") return "Recuento de "+(a?a.nombre:"artículo");
   if (op.tipo==="repostaje") return "Repostaje "+(op.matricula||"");
   if (op.tipo==="entradaGasoil") return "Entrada de gasoil";
+  if (op.tipo==="precioGasoil") return "Precio del gasoil";
   if (op.tipo==="revisarEntrada") return "Revisión de recepción";
   if (op.tipo==="foto") return "Foto del albarán";
   if (op.tipo==="ubicacion") return "Ubicación";
@@ -437,13 +441,34 @@ function diasHasta(t){ const n=fechaNum(t); if (!n) return null; const h=new Dat
 const retrasados = () => pendPedidos().filter(p=>{ const d=diasHasta(p.entrega); return d!=null && d<0; });
 const provInfo = n => (S.datos.proveedores||[]).find(p=>norm(p.nombre)===norm(n)) || null;
 const sinTag = t => String(t||"").replace(/ #[\w-]+$/,"");
+/* «1.742,80» y «1,05» como siempre; «1.05» y «0.085» también valen (el punto es decimal salvo que separe miles) */
+function euroDe(t){ t=String(t).trim().replace(/[\s€]/g,""); if (t==="") return null; if (t.includes(",")||/^[1-9]\d{0,2}(\.\d{3})+$/.test(t)) t=t.replace(/\./g,"").replace(",","."); return /^\d*\.?\d+$|^\d+\.$/.test(t)?Number(t):NaN; }
 function difPrecio(inp, out, ant){
-  const e=$("#"+out); if (!e) return; const v=String($("#"+inp).value).trim(); const n=Number(v.replace(/\./g,"").replace(",","."));
-  if (v===""||isNaN(n)||ant==null||!(ant>0)) { e.innerHTML=""; return; }
+  const e=$("#"+out); if (!e) return; const n=euroDe($("#"+inp).value);
+  if (n==null||isNaN(n)) { e.innerHTML=""; return; }
+  const lee=`<span class="muted">${nf2(n)} €</span> `;
+  if (ant==null||!(ant>0)) { e.innerHTML=lee; return; }
   const pct=(n/ant-1)*100;
-  e.innerHTML = Math.abs(pct)<0.05 ? `<span class="muted">Igual que la última compra</span>` : pct>0 ? `<span class="tag bad">▲ +${nf(pct,1)} % más caro</span> <span class="muted">que la última compra (${nf2(ant)} €)</span>` : `<span class="tag ok">▼ ${nf(pct,1)} % más barato</span> <span class="muted">que la última compra (${nf2(ant)} €)</span>`;
+  e.innerHTML = lee + (Math.abs(pct)<0.05 ? `<span class="muted">· igual que la última compra</span>` : pct>0 ? `<span class="tag bad">▲ +${nf(pct,1)} % más caro</span> <span class="muted">que la última compra (${nf2(ant)} €)</span>` : `<span class="tag ok">▼ ${nf(pct,1)} % más barato</span> <span class="muted">que la última compra (${nf2(ant)} €)</span>`);
 }
-const leerPrecio = id => { const e=$("#"+id); if (!e) return undefined; const v=e.value.trim(); if (v==="") return null; const n=Number(v.replace(/\./g,"").replace(",",".")); return isNaN(n)?NaN:n; };
+const leerPrecio = id => { const e=$("#"+id); return e ? euroDe(e.value) : undefined; };
+/* Casilla de precio: sale vacía, con el de la última compra al lado; si el artículo no tiene unidad de precio, la pide */
+function campoPrecio(id, a, v, u, oblig){
+  const ant=a&&a.precio>0?a.precio:null, up=a&&a.uprecio;
+  return `<div class="f" style="margin:14px 0 0"><label class="l">Precio de esta compra (€)${up?` <span class="muted" style="font-weight:400">por ${esc(up.toLowerCase())}</span>`:""}${oblig?` <span class="req">*</span>`:""}</label>
+    <div class="row" style="flex-wrap:nowrap"><input class="in" style="flex:1;min-width:0" id="${id}" inputmode="decimal" autocomplete="off" value="${esc(v||"")}" placeholder="Mira el albarán o la factura" oninput="difPrecio('${id}','${id}d',${ant})">
+    ${up?"":`<select class="in" style="width:auto;flex:none" id="${id}u"><option value="">por…</option>${["Unidad","Millar","Kg","Litro"].map(x=>`<option ${x===u?"selected":""}>${x}</option>`).join("")}</select>`}</div>
+    <div id="${id}d" style="margin-top:6px;font-size:16px"></div>
+    ${ant?`<div class="muted" style="font-size:16px;margin-top:6px">Última compra: ${nf2(ant)} € <button type="button" class="btn sm" onclick="const e=$('#${id}');e.value='${String(ant).replace(".",",")}';e.dispatchEvent(new Event('input',{bubbles:true}))">Mismo precio</button></div>`:""}</div>`;
+}
+/* {pr, u} o un texto con lo que falta */
+function leerCampoPrecio(id, a, oblig){
+  const pr=leerPrecio(id), u=a&&a.uprecio?"":(($("#"+id+"u")||{}).value||"");
+  if (pr==null) return oblig ? "Pon el precio: sin él la recepción sigue en curso." : {pr:null, u:""};
+  if (!(pr>0)) return "El precio no está bien escrito. Por ejemplo 0,085 o 1.742,80.";
+  if (!(a&&a.uprecio) && !u) return "Elige si el precio es por unidad, millar, kilo o litro.";
+  return {pr, u};
+}
 function diasCad(a){ if (!a.cad) return null; const p=a.cad.split("/"); if (p.length!==3) return null; const d=new Date(+p[2],+p[1]-1,+p[0]); const h=new Date(); h.setHours(0,0,0,0); return Math.round((d-h)/864e5); }
 function cadTag(a){ const d=diasCad(a); if (d==null) return ""; if (d<0) return `<span class="tag bad">Caducado</span>`; if (d<=DIAS_CAD) return `<span class="tag warn">Caduca en ${d} ${plural(d,"día")}</span>`; return ""; }
 const porCaducar = () => arts().filter(a=>{ const d=diasCad(a); return d!=null && d<=DIAS_CAD && a.bultos!==0; }).sort((x,y)=>diasCad(x)-diasCad(y));
@@ -472,7 +497,7 @@ function home(){
   </div>`;
   if (esAdmin()) {
     h += `<h2>Administración</h2><div class="tiles">
-      <button class="tile sec" onclick="ir(verRevisar)">${nR?`<span class="badge">${nR}</span>`:""}<span class="ic">✅</span><span class="tt">Recepciones por revisar</span><span class="ds">Material recibido desde la tablet</span></button>
+      <button class="tile sec" onclick="ir(verRevisar)">${nR?`<span class="badge">${nR}</span>`:""}<span class="ic">✅</span><span class="tt">Recepciones en curso</span><span class="ds">${nR?`${nR} ${plural(nR,"recepción","recepciones")} sin cerrar: falta el precio`:"Material recibido: poner el precio y cerrar"}</span></button>
       <button class="tile sec" onclick="ir(verCaducidades)">${nC?`<span class="badge">${nC}</span>`:""}<span class="ic">📅</span><span class="tt">Caducidades</span><span class="ds">Lo que caduca en los próximos ${DIAS_CAD} días</span></button>
       <button class="tile sec" onclick="ir(verSolicitudes,'Pendiente de pedir')">${solicitudes().some(x=>x.estado==="Pendiente de pedir")?`<span class="badge">${solicitudes().filter(x=>x.estado==="Pendiente de pedir").length}</span>`:""}<span class="ic">📨</span><span class="tt">Solicitudes del almacén</span><span class="ds">${solicitudes().filter(x=>x.estado==="Pendiente de pedir").length?`${solicitudes().filter(x=>x.estado==="Pendiente de pedir").length} pendientes de pedir`:"Pendiente de pedir · Pedido · Recibido"}</span></button>
       <button class="tile sec" onclick="ir(verPendientes)">${nP?`<span class="badge">${nP}</span>`:""}<span class="ic">🛒</span><span class="tt">Pendiente de pedir</span><span class="ds">En su mínimo o pedidos desde la tablet, por proveedor</span></button>
@@ -639,7 +664,7 @@ function formArt(modo, id){
       <div class="grid2"><div class="f"><label class="l">Lote</label><input class="in" id="lote" autocomplete="off" value=""></div>
       <div class="f"><label class="l">Fecha de recepción</label><input class="in" id="fecha" type="date" value="${hoyISO()}"></div></div>
       <div class="grid2"><div class="f"><label class="l">Fecha de caducidad <span class="muted" style="font-weight:400">(si caduca)</span></label><input class="in" id="cad" type="date"></div><div></div></div>
-      <div class="grid2">${esAdmin()?`<div class="f"><label class="l">Precio (€) ${a.uprecio?`<span class="muted" style="font-weight:400">por ${esc(a.uprecio.toLowerCase())}</span>`:""}</label><input class="in" id="precio" inputmode="decimal" value="${a.precio!=null?String(a.precio).replace(".",","):""}" oninput="difPrecio('precio','pdif',${a.precio==null?"null":a.precio})"><div id="pdif" style="margin-top:6px;font-size:16px"></div></div>`:""}
+      <div class="grid2">${esAdmin()?`<div>${campoPrecio("precio",a,"","",false)}<div class="muted" style="font-size:16px;margin:6px 0 16px">Si aún no lo sabes, déjalo vacío: quedará en curso.</div></div>`:""}
       <div class="f"><label class="l">Nota</label><input class="in" id="nota" placeholder="Incidencias, observaciones…"></div></div>`;
   } else if (modo==="recuento") {
     h += `<div class="f"><label class="l">Bultos que hay, contando los empezados</label>${cont("nb",a.bultos!=null?Math.max(0,a.bultos):0)}</div>
@@ -712,9 +737,8 @@ async function guardarArt(){
     const upb = val("upb"), ci = checkInc("", nb, upb);
     if (typeof ci==="string") return err(ci.replace("que bultos.","que bultos recibidos."));
     const INC = ci.L, falt = ci.falt;
-    const pv = $("#precio") ? $("#precio").value.trim() : "";
-    const pr = pv==="" ? null : Number(pv.replace(/\./g,"").replace(",","."));
-    if (pr!=null && isNaN(pr)) return err("El precio no es un número.");
+    let pr = null, upr = "";
+    if ($("#precio")) { const cp = leerCampoPrecio("precio", a, false); if (typeof cp==="string") return err(cp); pr = cp.pr; upr = cp.u; }
     const albaran = $("#alb").value.trim();
     let fotoId = "";
     if (fotoNueva) {
@@ -722,7 +746,7 @@ async function guardarArt(){
       ALB = {num:albaran, fotoId, thumb:fotoNueva, ts:Date.now()};
     } else if (albReciente() && ALB.fotoId && usarAnterior) { fotoId = ALB.fotoId; ALB.num = albaran; ALB.ts = Date.now(); }
     else ALB = {num:albaran, fotoId:"", thumb:"", ts:Date.now()};
-    encolar({tipo:"entrada", art:a.id, bultos:nb, upb:upb>0?upb:null, faltan:falt, lote:$("#lote").value.trim(), fecha:$("#fecha").value, precio:pr, nota:[INC.length?(INC.length===1?"Bulto incompleto con ":"Bultos incompletos con ")+INC.map(x=>nf(x)).join(", ")+" uds":"", $("#nota").value.trim()].filter(Boolean).join(" · "), quien, albaran, fotoId, caducidad:$("#cad").value||"", pedido:F.pedido||""});
+    encolar({tipo:"entrada", art:a.id, bultos:nb, upb:upb>0?upb:null, faltan:falt, lote:$("#lote").value.trim(), fecha:$("#fecha").value, precio:pr, uprecio:upr, nota:[INC.length?(INC.length===1?"Bulto incompleto con ":"Bultos incompletos con ")+INC.map(x=>nf(x)).join(", ")+" uds":"", $("#nota").value.trim()].filter(Boolean).join(" · "), quien, albaran, fotoId, caducidad:$("#cad").value||"", pedido:F.pedido||""});
     hecho(`Recibidos ${nb} ${plural(nb,"bulto")}`, a);
   } else if (F.modo==="recuento") {
     const falt = Math.max(0, Math.round(val("falt")||0));
@@ -788,19 +812,20 @@ function verGasoil(){
     <div class="card"><div class="row"><div class="grow"><div style="font-family:var(--display);font-size:40px;font-weight:800">${nf(g.litros)} l</div>
       <div class="muted">de ${nf(g.capacidad)} l · aviso con ${nf(g.aviso)} l</div></div>${g.pedir?`<span class="tag bad">PEDIR GASOIL</span>`:`<span class="tag ok">OK</span>`}</div>
       <div class="dep"><i class="${g.pedir?"bajo":""}" style="width:${pct}%"></i><span class="marca" style="left:${pa}%"></span></div>
-      <p class="muted" style="font-size:16px;margin:6px 0 0">Los litros salen de sumar las entradas al depósito y restar los repostajes de la pestaña Gasoil.</p></div>
+      <p class="muted" style="font-size:16px;margin:6px 0 0">Los litros salen de sumar las entradas al depósito y restar los repostajes de la pestaña Gasoil.${S.datos.gasoilMedio?` Precio medio de lo que hay: <b>${precL(S.datos.gasoilMedio)}</b> sin IVA.`:""}</p></div>
+    ${R.filter(r=>r.tipo==="Entrada depósito"&&r.precio==null&&r.id).slice(0,3).map(r=>`<div class="card" style="border-color:var(--warn);margin-top:12px"><div class="row"><div class="grow" style="flex:1"><b>Falta el precio</b> de la entrada del ${esc(r.fecha)} (${nf(r.litros)} l)</div><button class="btn sm pri" onclick="ir(precioGasoil,'${esc(r.id)}')">Poner precio</button></div></div>`).join("")}
     <div class="row" style="margin:18px 0"><button class="btn pri" onclick="ir(entradaGasoil)">🛢️ Entrada de gasoil</button><button class="btn" onclick="ir(repostar)">⛽ Repostaje</button></div>
     <div class="row" style="justify-content:space-between;align-items:center"><h2>Vehículos</h2><button class="btn sm" onclick="ir(formVehiculo,'')">➕ Añadir vehículo</button></div>
     ${tarjetasVehiculos()}
     <h2>Últimos movimientos</h2>
-    ${R.length?`<div class="tw"><table class="t"><tr><th>Fecha</th><th>Tipo</th><th>Conductor</th><th>Matrícula</th><th class="num">Km</th><th class="num">Litros</th><th class="num">l/100 km</th></tr>
-      ${R.slice(0,60).map(r=>{ const c=l100Fila(r); return `<tr><td>${esc(r.fecha)}</td><td>${esc(r.tipo)}</td><td>${esc(r.conductor)}</td><td>${esc(r.matricula)}</td><td class="num">${nf(r.km)}</td><td class="num">${nf(r.litros,1)}</td><td class="num">${c!=null?nf(c,1):""}</td></tr>`; }).join("")}</table></div>`:`<div class="empty">Todavía no hay movimientos. Apunta primero una entrada con los litros que tiene ahora el depósito.</div>`}`);
+    ${R.length?`<div class="tw"><table class="t"><tr><th>Fecha</th><th>Tipo</th><th>Conductor</th><th>Matrícula</th><th class="num">Km</th><th class="num">Litros</th><th class="num">l/100 km</th><th class="num">€/l</th><th class="num">Coste</th></tr>
+      ${R.slice(0,60).map(r=>{ const c=l100Fila(r); return `<tr><td>${esc(r.fecha)}</td><td>${esc(r.tipo)}</td><td>${esc(r.conductor)}</td><td>${esc(r.matricula)}</td><td class="num">${nf(r.km)}</td><td class="num">${nf(r.litros,1)}</td><td class="num">${c!=null?nf(c,1):""}</td><td class="num">${r.tipo==="Entrada depósito"&&r.id?`<button class="btn sm" onclick="ir(precioGasoil,'${esc(r.id)}')" title="Cambiar el precio">✎ ${r.precio!=null?nf2(r.precio):"Poner"}</button>`:r.precio!=null?nf2(r.precio):""}</td><td class="num">${r.coste!=null?nf(r.coste,2)+" €":""}</td></tr>`; }).join("")}</table></div>`:`<div class="empty">Todavía no hay movimientos. Apunta primero una entrada con los litros que tiene ahora el depósito.</div>`}`);
 }
 /* ---- Vehículos: consumo, ITV, revisiones y seguro ---- */
 const DIAS_VENCE = 30, KM_AVISO = 1000;
 const flota = () => (S.datos && S.datos.flota) || [];
 function tramos(mat){ // repostajes de una matrícula, por km: [{km, l, d, c(l/100)}]
-  const R=(S.datos.repostajes||[]).filter(r=>r.tipo==="Repostaje" && String(r.matricula).toUpperCase()===mat && r.km!=null).map(r=>({km:r.km, l:r.litros||0, f:r.fecha})).sort((x,y)=>x.km-y.km);
+  const R=(S.datos.repostajes||[]).filter(r=>r.tipo==="Repostaje" && String(r.matricula).toUpperCase()===mat && r.km!=null).map(r=>({km:r.km, l:r.litros||0, f:r.fecha, e:r.coste})).sort((x,y)=>x.km-y.km);
   R.forEach((r,i)=>{ if (i) { r.d=r.km-R[i-1].km; r.c = r.d>0 ? r.l/r.d*100 : null; } });
   return R;
 }
@@ -812,7 +837,9 @@ function statsVeh(mat){
   const u=conD[conD.length-1], alto = u && mPrev && u.c >= mPrev*1.25 && u.d>=100;
   const h=new Date(), mes=String(h.getMonth()+1).padStart(2,"0")+"/"+h.getFullYear();
   const litMes=T.filter(t=>String(t.f||"").slice(3)===mes).reduce((s,t)=>s+t.l,0);
-  return {km: ult?ult.km:null, media, ultimo:u?u.c:null, alto, litMes, n:T.length};
+  const mesT=T.filter(t=>String(t.f||"").slice(3)===mes), eurMes = mesT.length&&mesT.every(t=>t.e!=null) ? mesT.reduce((s,t)=>s+t.e,0) : null;
+  const conE=conD.filter(t=>t.e!=null).slice(-12), eurKm = conE.length ? conE.reduce((s,t)=>s+t.e,0)/conE.reduce((s,t)=>s+t.d,0) : null;
+  return {eurMes, eurKm, km: ult?ult.km:null, media, ultimo:u?u.c:null, alto, litMes, n:T.length};
 }
 function vencVeh(v){ // [{txt, nivel:'bad'|'warn'}]
   const out=[], st=statsVeh(v.mat);
@@ -836,9 +863,11 @@ function tarjetasVehiculos(){
         <div><span>Consumo medio</span><b>${st.media!=null?nf(st.media,1)+" l/100 km":"—"}</b></div>
         <div><span>Último tramo</span><b>${st.ultimo!=null?nf(st.ultimo,1)+" l/100 km":"—"}</b>${st.alto?` <span class="tag bad">Más de lo normal</span>`:""}</div>
         <div><span>Litros este mes</span><b>${nf(st.litMes,0)} l</b></div>
+        <div><span>Gasoil este mes</span><b>${st.eurMes!=null?nf(st.eurMes,2)+" €":"—"}</b></div>
+        <div><span>Gasoil por km</span><b>${st.eurKm!=null?nf(st.eurKm,3)+" €":"—"}</b></div>
         ${v?prox(v.itv,"Próxima ITV")+prox(v.revFecha,"Próxima revisión")+(v.revKm&&v.kmRev!=null?`<div><span>Revisión por km</span><b>a los ${nf(v.kmRev+v.revKm)} km</b></div>`:"")+prox(v.seguro,"Seguro vence"):""}
       </div>${v&&v.notas?`<p class="muted" style="margin:10px 0 0;font-size:16px">${esc(v.notas)}</p>`:""}</div>`; }).join("")}</div>
-    <p class="muted" style="font-size:16px">El consumo se calcula de un repostaje al siguiente (llenando el depósito del vehículo cada vez). Avisa en rojo si el último tramo gasta un 25 % más que su media.</p>`;
+    <p class="muted" style="font-size:16px">El consumo se calcula de un repostaje al siguiente (llenando el depósito del vehículo cada vez). Avisa en rojo si el último tramo gasta un 25 % más que su media. El gasto en euros va sin IVA y usa el precio medio del gasoil que hay en el depósito.</p>`;
 }
 const isoDe = t => { const p=String(t||"").split("/"); return p.length===3 ? p[2]+"-"+p[1].padStart(2,"0")+"-"+p[0].padStart(2,"0") : ""; };
 function formVehiculo(mat){
@@ -933,18 +962,57 @@ function guardarProveedor(orig){
 function entradaGasoil(){
   pon(`${volver()}<h1>Entrada de gasoil</h1><p class="muted">Litros que se echan en el depósito de la empresa (descarga del proveedor o lo que tiene al empezar a usar la app).</p>
     <form onsubmit="event.preventDefault();guardarEntGasoil()">
-    <div class="f"><label class="l">Litros <span class="req">*</span></label><input class="in bignum" id="lit" inputmode="decimal"></div>
+    <div class="grid2"><div class="f"><label class="l">Litros <span class="req">*</span></label><input class="in bignum" id="lit" inputmode="decimal" oninput="impGas()"></div>
+    <div class="f"><label class="l">Precio por litro, sin IVA (€)</label><input class="in bignum" id="pgas" inputmode="decimal" placeholder="0,000" oninput="impGas()"></div></div>
+    <div class="muted" id="igas" style="font-size:16px;margin:-8px 0 16px">Mira el precio en la factura. Si aún no lo tienes, déjalo vacío y ponlo después.</div>
     <div class="f"><label class="l">Nota</label><input class="in" id="nota" placeholder="Proveedor, albarán…"></div>
     <div id="ferr" class="ferr"></div>
     <div class="bar"><div class="in2"><button type="button" class="btn" onclick="atras()">Cancelar</button><button class="btn pri">✓ Guardar</button></div></div></form>`);
 }
 entradaGasoil.refrescable=false;
-function guardarEntGasoil(){
-  const lit=Number(String($("#lit").value).replace(",","."));
-  if (!lit||lit<=0) { $("#ferr").textContent="Pon los litros."; return; }
-  encolar({tipo:"entradaGasoil", litros:lit, nota:$("#nota").value.trim()});
-  toast("Entrada de "+nf(lit)+" l apuntada"); atras();
+/* «1.909» litros son mil novecientos nueve; en el precio, «1.234» es un euro con 23 */
+const litrosDe = t => { t=String(t).trim().replace(/\s/g,""); if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t=t.replace(/\./g,""); return t===""?null:Number(t.replace(",",".")); };
+const precioDe = t => { t=String(t).trim().replace(/[\s€]/g,""); return t===""?null:Number(t.replace(",",".")); };
+const precL = p => nf2(p)+" €/l";
+function impGas(){ const l=litrosDe($("#lit").value), p=precioDe($("#pgas").value);
+  $("#igas").textContent = l>0&&p>0 ? `Importe de la recarga: ${nf(l*p,2)} € sin IVA. Comprueba que coincide con la base de la factura.` : "Mira el precio en la factura. Si aún no lo tienes, déjalo vacío y ponlo después."; }
+/* Devuelve el precio, null si está vacío o false si no vale */
+async function precioOk(p){
+  if (p==null) return null;
+  if (!(p>0&&p<=5)) { $("#ferr").textContent="Revisa el precio: es el de un litro, en euros. Por ejemplo 1,05."; return false; }
+  if ((p<0.5||p>2) && !await confirmar(`Has puesto <b>${precL(p)}</b>. ¿Está bien?`,"Sí, está bien")) return false;
+  return Math.round(p*1e5)/1e5;
 }
+/* Un solo guardado aunque se pulse dos veces: el botón se apaga y solo vuelve si no se ha guardado */
+async function unaVez(f){ const b=document.querySelector("form .bar .btn.pri"); if (!b||b.disabled) return; b.disabled=true; let ok=false; try { ok=await f(); } finally { if (!ok) b.disabled=false; } }
+const guardarEntGasoil = () => unaVez(async()=>{
+  $("#ferr").textContent="";
+  const lit=litrosDe($("#lit").value), g=S.datos.gasoil, nota=$("#nota").value.trim();
+  if (!(lit>0)) { $("#ferr").textContent="Pon los litros."; return; }
+  const p=await precioOk(precioDe($("#pgas").value)); if (p===false) return;
+  if (g && g.litros+lit>g.capacidad*1.05 && !await confirmar(`Con <b>${nf(lit,lit%1?1:0)} litros</b> habría ${nf(g.litros+lit)} l y en el depósito caben ${nf(g.capacidad)}. ¿Está bien?`,"Sí, está bien")) return;
+  if (!$("#pgas")) return;
+  encolar({tipo:"entradaGasoil", litros:lit, precio:p, nota});
+  toast("Entrada de "+nf(lit)+" l apuntada"+(p==null?". Falta el precio":"")); atras(); return true;
+});
+function precioGasoil(id){
+  const e=(S.datos.repostajes||[]).find(x=>x.id===id); if (!e) { atras(); return; }
+  pon(`${volver()}<h1>Precio del gasoil</h1><p class="muted">Entrada del ${esc(e.fecha)} · ${nf(e.litros)} litros</p>
+    <form onsubmit="event.preventDefault();guardarPrecioGasoil('${esc(id)}')"><input type="hidden" id="lit" value="${String(e.litros).replace(".",",")}">
+    <div class="f"><label class="l">Precio por litro, sin IVA (€) <span class="req">*</span></label><input class="in bignum" id="pgas" inputmode="decimal" placeholder="0,000" value="${e.precio!=null?String(e.precio).replace(".",","):""}" oninput="impGas()"></div>
+    <div class="muted" id="igas" style="font-size:16px;margin:-8px 0 16px"></div>
+    <div id="ferr" class="ferr"></div>
+    <div class="bar"><div class="in2"><button type="button" class="btn" onclick="atras()">Cancelar</button><button class="btn pri">✓ Guardar</button></div></div></form>`);
+  impGas();
+}
+precioGasoil.refrescable=false;
+const guardarPrecioGasoil = id => unaVez(async()=>{
+  $("#ferr").textContent="";
+  const p=await precioOk(precioDe($("#pgas").value)); if (p===false) return;
+  if (p==null) { $("#ferr").textContent="Pon el precio."; return; }
+  if (!$("#pgas")) return;
+  encolar({tipo:"precioGasoil", ref:id, precio:p}); toast("Precio guardado"); atras(); return true;
+});
 
 /* ============ Administración ============ */
 function verPendientes(){
@@ -1531,13 +1599,14 @@ function formUbic(id){
 formUbic.refrescable=false;
 function guardarUbic(id){ encolar({tipo:"ubicacion", art:id, ubic:$("#ubic").value.trim()}); toast("Ubicación guardada"); atras(); }
 
-/* ============ Recepciones por revisar ============ */
+/* ============ Recepciones en curso: se cierran al poner el precio ============ */
+let RVB = {}; // lo escrito y aún sin guardar, para no perderlo cuando la lista se vuelve a pintar
 function verRevisar(){
   const L = S.datos.porRevisar||[];
-  pon(`${volver()}<h1>Recepciones por revisar</h1>
-    ${L.length?`<p class="muted">Material recibido desde la tablet. Comprueba con el albarán que está bien.</p>
-      <div class="list">${L.map(m=>{ const a=art(m["ID artículo"]); const f=-Number(m["Unidades sueltas"]||0);
-        return `<div class="card"><div style="font-family:var(--display);font-size:23px;font-weight:700">${esc(m["Artículo"])}</div>
+  pon(`${volver()}<h1>Recepciones en curso</h1>
+    ${L.length?`<p class="muted">El material ya cuenta en el stock. Cada recepción se cierra al poner el precio.</p>
+      <div class="list">${L.map(m=>{ const a=art(m["ID artículo"]), f=-Number(m["Unidades sueltas"]||0), id=esc(m["ID movimiento"]), rv=m["Revisado"]||"", falta=/^Falta precio/.test(rv), cam=(rv.match(/Corregido: (.*)$/)||[])[1], b=RVB[m["ID movimiento"]]||{};
+        return `<div class="card" data-rv="${id}"><div class="row" style="justify-content:space-between"><div style="font-family:var(--display);font-size:23px;font-weight:700">${esc(m["Artículo"])}</div><span class="tag warn">En curso${falta?" · solo falta el precio":""}</span></div>
         <div class="muted">${esc([m["Tipo de artículo"], a&&a.prov, a&&a.esp].filter(Boolean).join(" · "))}</div>
         <div class="kv" style="margin-top:12px">
           <div><span>Bultos recibidos</span><b style="font-size:26px">${nf(m["Bultos"])}</b></div>
@@ -1546,24 +1615,29 @@ function verRevisar(){
           <div><span>Lote</span><b>${esc(m["Lote"]||"—")}</b></div>
           <div><span>Nº albarán</span><b>${esc(m["Nº albarán"]||"—")}</b></div>
           ${m["Caducidad"]?`<div><span>Caducidad</span><b>${esc(m["Caducidad"])}</b></div>`:""}
-          <div><span>Quién</span><b>${esc(m["Quién"]||"—")}</b></div>
+          <div><span>Quién</span><b>${esc(m["Quién"]||(m["Desde"]==="Administrador"?"Administración":"—"))}</b></div>
           <div><span>Cuándo</span><b>${esc(m["Fecha"])} ${esc(m["Hora"])}</b></div>
-          <div><span>Stock después</span><b>${esc(m["Bultos después"]||"—")}</b></div>
-        </div>${m["Nota"]?`<p style="margin:12px 0 0"><span class="muted">Nota:</span> ${esc(m["Nota"])}</p>`:""}
+        </div>${cam?`<p style="margin:12px 0 0"><span class="tag ok">Cantidad corregida</span> ${esc(cam)}</p>`:""}${m["Nota"]?`<p style="margin:12px 0 0"><span class="muted">Nota:</span> ${esc(m["Nota"])}</p>`:""}
         ${/^https:\/\//.test(m["Albarán (foto)"]||"")?`<p style="margin:12px 0 0"><a class="btn sm" href="${esc(m["Albarán (foto)"])}" target="_blank" rel="noopener">📄 Ver foto del albarán</a></p>`:`<p class="muted" style="margin:12px 0 0;font-size:16px">Sin foto del albarán</p>`}
         ${m["Nº pedido"]?`<p style="margin:12px 0 0"><span class="tag ok">Pedido ${esc(m["Nº pedido"])}</span></p>`:""}
-        <div class="f" style="margin:14px 0 0"><label class="l">Precio de esta compra (€)${a&&a.uprecio?` <span class="muted" style="font-weight:400">por ${esc(a.uprecio.toLowerCase())}</span>`:""}</label>
-          <input class="in" id="rvp-${esc(m["ID movimiento"])}" inputmode="decimal" value="${a&&a.precio!=null?String(a.precio).replace(".",","):""}" placeholder="Mira el albarán o la factura" oninput="difPrecio(this.id,'rvd-${esc(m["ID movimiento"])}',${a&&a.precio!=null?a.precio:"null"})"><div id="rvd-${esc(m["ID movimiento"])}" style="margin-top:6px;font-size:16px"></div></div>
-        <div class="row" style="margin-top:16px"><button class="btn pri grow" onclick="revisarOk('${esc(m["ID movimiento"])}')">✓ Está bien</button>
-          <button class="btn grow" onclick="RVP=leerPrecio('rvp-${esc(m["ID movimiento"])}');ir(corregirEntrada,'${esc(m["ID movimiento"])}')">✎ Corregir</button></div></div>`; }).join("")}</div>`
-      :`<div class="empty">✅ No hay recepciones pendientes de revisar.</div>`}`);
+        ${campoPrecio("rvp-"+id, a, b.p, b.u, true)}
+        <div class="ferr" id="rve-${id}"></div>
+        <button class="btn pri" style="width:100%;margin-top:14px" onclick="cerrarEntrada('${id}')">✓ Guardar precio y cerrar</button>
+        ${falta?"":`<div class="row" style="margin-top:12px"><button class="btn sm grow" onclick="cantidadBien('${id}')">Cantidad correcta, precio después</button><button class="btn sm grow" onclick="ir(corregirEntrada,'${id}')">✎ Corregir cantidad</button></div>`}</div>`; }).join("")}</div>`
+      :`<div class="empty">✅ No hay recepciones en curso.</div>`}`);
+  document.querySelectorAll("[data-rv]").forEach(c=>{ const id=c.dataset.rv, g=()=>{ RVB[id]={p:$("#rvp-"+id).value, u:($("#rvp-"+id+"u")||{}).value||""}; }; c.addEventListener("input",g); c.addEventListener("change",g); if (RVB[id]&&RVB[id].p) $("#rvp-"+id).dispatchEvent(new Event("input")); });
 }
-function revisarOk(id){ const pr=leerPrecio("rvp-"+id); if (Number.isNaN(pr)) { toast("El precio no es un número"); return; }
-  encolar({tipo:"revisarEntrada", mov:id, accion:"ok", precio:pr==null?null:pr}); toast("Recepción revisada"); verRevisar(); }
-let RVP = null;
+const enCurso = id => (S.datos.porRevisar||[]).find(x=>x["ID movimiento"]===id);
+function cerrarEntrada(id){
+  const m=enCurso(id); if (!m) { verRevisar(); return; }
+  const c=leerCampoPrecio("rvp-"+id, art(m["ID artículo"]), true); if (typeof c==="string") { $("#rve-"+id).textContent=c; return; }
+  delete RVB[id]; encolar({tipo:"revisarEntrada", mov:id, accion:"ok", precio:c.pr, uprecio:c.u}); toast("Recepción cerrada"); verRevisar();
+}
+function cantidadBien(id){ if (!enCurso(id)) { verRevisar(); return; }
+  encolar({tipo:"revisarEntrada", mov:id, accion:"ok", precio:null}); toast("Cantidad comprobada. Sigue en curso hasta poner el precio.", 3500); verRevisar(); }
 function corregirEntrada(id){
-  const m=(S.datos.porRevisar||[]).find(x=>x["ID movimiento"]===id); if (!m) { atras(); return; }
-  const a=art(m["ID artículo"]);
+  const m=enCurso(id); if (!m) { atras(); return; }
+  const a=art(m["ID artículo"]), b=RVB[id]||{};
   pon(`${volver()}<h1>Corregir recepción</h1>
     <div class="card" style="margin-bottom:18px"><div style="font-family:var(--display);font-size:24px;font-weight:700">${esc(m["Artículo"])}</div>
       <div class="muted">${m["Quién"]?esc(m["Quién"]):"Desde la tablet"} puso ${nf(m["Bultos"])} ${plural(Number(m["Bultos"]),"bulto")}${m["Lote"]?", lote "+esc(m["Lote"]):""} el ${esc(m["Fecha"])} a las ${esc(m["Hora"])}.</div></div>
@@ -1571,15 +1645,20 @@ function corregirEntrada(id){
     <div class="f"><label class="l">Bultos recibidos de verdad</label>${cont("nb",Number(m["Bultos"]||0))}</div>
     ${a&&a.upb>1?`<div class="f"><label class="l">Unidades que faltan en bultos incompletos</label><input class="in bignum" id="falt" type="number" inputmode="numeric" value="${-Number(m["Unidades sueltas"]||0)||""}" placeholder="0"></div>`:""}
     <div class="f"><label class="l">Lote</label><input class="in" id="lote" value="${esc(m["Lote"])}"></div>
-    <div class="f"><label class="l">Precio de esta compra (€)</label><input class="in" id="cpre" inputmode="decimal" value="${RVP!=null&&!Number.isNaN(RVP)?String(RVP).replace(".",","):a&&a.precio!=null?String(a.precio).replace(".",","):""}" oninput="difPrecio('cpre','cprd',${a&&a.precio!=null?a.precio:"null"})"><div id="cprd" style="margin-top:6px;font-size:16px"></div></div>
-    <p class="muted" style="font-size:16px">El stock se corrige con la diferencia y en Movimientos queda una fila «Corrección recepción».</p>
+    ${campoPrecio("cpre", a, b.p, b.u, false)}
+    <p class="muted" style="font-size:16px">El stock se corrige con la diferencia. La cantidad solo se puede corregir una vez. Si dejas el precio vacío, la recepción sigue en curso.</p>
+    <div class="ferr" id="ferr"></div>
     <div class="bar"><div class="in2"><button type="button" class="btn" onclick="atras()">Cancelar</button><button class="btn pri">✓ Guardar corrección</button></div></div></form>`);
 }
 corregirEntrada.refrescable=false;
 function guardarCorreccion(id){
-  const pr=leerPrecio("cpre"); if (Number.isNaN(pr)) { toast("El precio no es un número"); return; }
-  encolar({tipo:"revisarEntrada", mov:id, accion:"corregir", bultos:Math.max(0,Math.round(val("nb")||0)), faltan:Math.max(0,Math.round(val("falt")||0)), lote:$("#lote").value.trim(), precio:pr});
-  toast("Recepción corregida"); atras();
+  const m=enCurso(id); if (!m) { atras(); return; }
+  if (/^Falta precio/.test(m["Revisado"]||"")) return; // segundo toque: ya está guardada
+  const c=leerCampoPrecio("cpre", art(m["ID artículo"]), false); if (typeof c==="string") { $("#ferr").textContent=c; return; }
+  const nb=val("nb"); if (nb==null) { $("#ferr").textContent="Pon los bultos recibidos."; return; }
+  if (c.pr!=null) delete RVB[id];
+  encolar({tipo:"revisarEntrada", mov:id, accion:"corregir", bultos:Math.max(0,Math.round(nb)), faltan:Math.max(0,Math.round(val("falt")||0)), lote:$("#lote").value.trim(), precio:c.pr, uprecio:c.u});
+  toast(c.pr!=null?"Recepción corregida y cerrada":"Recepción corregida. Falta el precio.", 3500); atras();
 }
 
 /* ============ Ajustes ============ */
