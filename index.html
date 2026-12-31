@@ -208,7 +208,7 @@ body.pc .bar:not(.chart .bar) .in2{max-width:1500px}
 
 <script>
 "use strict";
-const APP_VERSION = "1.18 · 31/12/2026";
+const APP_VERSION = "1.19 · 31/12/2026";
 const LS = "appalmacen.v1";
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1109,7 +1109,7 @@ function verAvisos(){
     ${avisosNuevos()?`<button class="btn" style="margin-bottom:16px" onclick="encolar({tipo:'leerAvisos'});verAvisos()">✓ Marcar todos como leídos</button>`:""}
     ${A.length?A.map(a=>`<div class="aviso ${/negativo|raros|diferencias|ilegible|Solicitud|retraso|vencida|pasada|Subida|Consumo alto/i.test(a["Tipo"])?"bad":""} ${a["Leído"]==="Sí"?"leido":""}"><b>${esc(a["Tipo"])}</b><div class="m">${esc(sinTag(a["Mensaje"])).replace(/https:\/\/[^\s<]+/g, u=>`<a href="${u}" target="_blank" rel="noopener">ver foto</a>`)}</div><div class="f">${esc(a["Fecha"])} ${esc(a["Hora"])}</div></div>`).join("")
       :`<div class="empty">No hay avisos.</div>`}
-    <p class="muted" style="font-size:16px">Los avisos de stock solo salen aquí. Por correo llegan los de gasoil, vehículos (ITV, seguro, revisión) y pedidos con retraso.</p>`);
+    <p class="muted" style="font-size:16px">Los avisos solo salen aquí: no se mandan por correo.</p>`);
 }
 
 /* ============ Solicitudes del almacén: Pendiente de pedir → Pedido → Recibido ============ */
